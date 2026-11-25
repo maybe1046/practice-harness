@@ -68,7 +68,7 @@ describe.concurrent("the check command enforces the architecture", () => {
     expectReported(output, "service/provider.ts", "imports a Provider value", "`import type` from Providers is fine");
   });
 
-  it("sees through disguised clock and randomness, and lints every script extension", async () => {
+  it("sees through disguised clock and randomness, and checks every script extension", async () => {
     const { output } = await checkFixture("service-nondeterminism");
     // `const D = Date`, `globalThis.Date.now()`, `Math["random"]()` and `import process from "node:process"`.
     expectReported(output, "service/disguised.ts", "`Date` (clock)", "`Date.now()` (clock)", "`Math.random()`", "`node:process`");
@@ -82,6 +82,8 @@ describe.concurrent("the check command enforces the architecture", () => {
     // `paperBalance` (line 2) is named like money; `openOrderCount` (line 3) is not. Both must fail.
     expect(output).toMatch(/\b2:\d+\s+error\s+`number` in the Types layer/);
     expect(output).toMatch(/\b3:\d+\s+error\s+`number` in the Types layer/);
+    // A type that resolves to `number` without saying so fails too.
+    expectReported(output, "clearinghouse/types/hidden.ts", '`string["length"]`, which resolves to `number`', "`ReturnType<typeof Date.now>`, which resolves to `number`");
   });
 
   it("rejects a domain importing another domain outside the graph, naming what is allowed", async () => {

@@ -1,11 +1,11 @@
-// Finds side effects in a file: uses of global clocks, randomness, timers, network, logging and
-// environment, and imports of modules that provide them. Shared by the Providers and determinism lints.
-import type { TSESLint, TSESTree } from "@typescript-eslint/utils";
+// Finds side effects in a file: uses of global clocks, randomness, timers, network, logging and environment,
+// and imports of modules that provide them. Shared by the Providers and Determinism rules.
+import ts from "typescript";
 
 export type Effect = "clock" | "randomness" | "timer" | "network" | "logging" | "environment" | "file I/O";
 
 export interface Found {
-  readonly node: TSESTree.Node;
+  readonly node: ts.Node;
   readonly effect: Effect;
   /** What the code used, for the message, e.g. `Date.now()` or `node:fs`. */
   readonly what: string;
@@ -32,36 +32,37 @@ export function moduleEffect(specifier: string): Effect | undefined {
 }
 
 /** The property read from `node`, as in `node.name` or `node["name"]`. */
-function memberName(node: TSESTree.Node): string | undefined {
+function memberName(node: ts.Node): string | undefined {
   const parent = node.parent;
-  if (parent?.type !== "MemberExpression" || parent.object !== node) return undefined;
-  if (!parent.computed && parent.property.type === "Identifier") return parent.property.name;
-  if (parent.property.type === "Literal" && typeof parent.property.value === "string") return parent.property.value;
+  if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text;
+  if (ts.isElementAccessExpression(parent) && parent.expression === node && ts.isStringLiteralLike(parent.argumentExpression)) {
+    return parent.argumentExpression.text;
+  }
   return undefined;
 }
 
 const globalObjects = new Set(["globalThis", "window", "self", "global"]);
 
 /** `globalThis.Date` is `Date`: returns the node standing for the global and the global's name. */
-function unwrapGlobalObject(identifier: TSESTree.Identifier): { node: TSESTree.Node; name: string } {
-  if (globalObjects.has(identifier.name)) {
+function unwrapGlobalObject(identifier: ts.Identifier): { node: ts.Node; name: string } {
+  if (globalObjects.has(identifier.text)) {
     const name = memberName(identifier);
-    if (name !== undefined && identifier.parent !== undefined) return { node: identifier.parent, name };
+    if (name !== undefined) return { node: identifier.parent, name };
   }
-  return { node: identifier, name: identifier.name };
+  return { node: identifier, name: identifier.text };
 }
 
-function classify(identifier: TSESTree.Identifier): Found | undefined {
+function classify(identifier: ts.Identifier): Found | undefined {
   const { node, name } = unwrapGlobalObject(identifier);
   const member = memberName(node);
   const parent = node.parent;
   switch (name) {
     case "Date": {
       if (member === "now") return { node: identifier, effect: "clock", what: "Date.now()" };
-      if (parent?.type === "NewExpression" && parent.callee === node) {
-        return parent.arguments.length === 0 ? { node: identifier, effect: "clock", what: "new Date()" } : undefined;
+      if (ts.isNewExpression(parent) && parent.expression === node) {
+        return (parent.arguments?.length ?? 0) === 0 ? { node: identifier, effect: "clock", what: "new Date()" } : undefined;
       }
-      if (parent?.type === "CallExpression" && parent.callee === node) {
+      if (ts.isCallExpression(parent) && parent.expression === node) {
         return { node: identifier, effect: "clock", what: "Date()" };
       }
       // `Date.UTC(...)` and `Date.parse(...)` are pure; any other use (such as `const D = Date`) can reach the clock.
@@ -98,63 +99,81 @@ function classify(identifier: TSESTree.Identifier): Found | undefined {
   }
 }
 
-/** Every use of a global side-effecting API in the file (shadowed names are not globals and are skipped). */
-export function findGlobalEffects(context: Readonly<TSESLint.RuleContext<string, readonly unknown[]>>): Found[] {
-  const globalScope = context.sourceCode.scopeManager?.globalScope;
-  if (globalScope == null) return [];
-  const references = [
-    ...globalScope.through,
-    ...globalScope.variables.filter((v) => v.defs.length === 0).flatMap((v) => v.references),
-  ];
-  const found: Found[] = [];
-  for (const reference of references) {
-    if (!reference.isValueReference) continue;
-    const result = classify(reference.identifier as TSESTree.Identifier);
-    if (result !== undefined) found.push(result);
+/** True when `identifier` is read as a value: not a declared name, a property name, or part of a type. */
+function isValueReference(identifier: ts.Identifier): boolean {
+  const parent = identifier.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === identifier) return false;
+  if ((ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent)) && parent.name === identifier) {
+    return false;
   }
+  if (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent)) {
+    return false;
+  }
+  if ((ts.isVariableDeclaration(parent) || ts.isParameter(parent) || ts.isFunctionDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === identifier) {
+    return false;
+  }
+  for (let node: ts.Node = parent; !ts.isSourceFile(node); node = node.parent) {
+    if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return false;
+  }
+  return true;
+}
+
+/** True when the name resolves to a global (from the standard library or `@types/node`), not to anything this program declares. */
+function isGlobal(checker: ts.TypeChecker, identifier: ts.Identifier): boolean {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  const declarations = symbol?.declarations ?? [];
+  return declarations.every((d) => d.getSourceFile().isDeclarationFile);
+}
+
+/** Every use of a global side-effecting API in the file. A local that shadows a global's name is not a global. */
+export function findGlobalEffects(checker: ts.TypeChecker, file: ts.SourceFile): Found[] {
+  const found: Found[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && isValueReference(node)) {
+      const result = classify(node);
+      if (result !== undefined && isGlobal(checker, node)) found.push(result);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
   return found;
 }
 
 export interface ImportUse {
-  readonly node: TSESTree.Node;
+  readonly node: ts.Node;
   readonly specifier: string;
   /** `import type` / `export type`: erased at runtime, so it brings no behaviour. */
   readonly typeOnly: boolean;
 }
 
-/** Calls `onImport` for every static import, re-export, dynamic `import()` and `require()` with a literal path. */
-export function importVisitors(onImport: (use: ImportUse) => void): TSESLint.RuleListener {
-  return {
-    ImportDeclaration(node) {
+/** Every static import, re-export, dynamic `import()` and `require()` with a literal path. */
+export function findImports(file: ts.SourceFile): ImportUse[] {
+  const imports: ImportUse[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      const bindings = clause?.namedBindings;
       const typeOnly =
-        node.importKind === "type" ||
-        (node.specifiers.length > 0 &&
-          node.specifiers.every((s) => s.type === "ImportSpecifier" && s.importKind === "type"));
-      onImport({ node: node.source, specifier: node.source.value, typeOnly });
-    },
-    ExportNamedDeclaration(node) {
-      if (node.source !== null) {
-        onImport({ node: node.source, specifier: node.source.value, typeOnly: node.exportKind === "type" });
-      }
-    },
-    ExportAllDeclaration(node) {
-      onImport({ node: node.source, specifier: node.source.value, typeOnly: node.exportKind === "type" });
-    },
-    ImportExpression(node) {
-      if (node.source.type === "Literal" && typeof node.source.value === "string") {
-        onImport({ node: node.source, specifier: node.source.value, typeOnly: false });
-      }
-    },
-    CallExpression(node) {
+        clause?.isTypeOnly === true ||
+        (clause !== undefined &&
+          clause.name === undefined &&
+          bindings !== undefined &&
+          ts.isNamedImports(bindings) &&
+          bindings.elements.length > 0 &&
+          bindings.elements.every((e) => e.isTypeOnly));
+      imports.push({ node: node.moduleSpecifier, specifier: node.moduleSpecifier.text, typeOnly });
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
+      imports.push({ node: node.moduleSpecifier, specifier: node.moduleSpecifier.text, typeOnly: node.isTypeOnly });
+    } else if (ts.isCallExpression(node)) {
       const [first] = node.arguments;
-      if (
-        node.callee.type === "Identifier" &&
-        node.callee.name === "require" &&
-        first?.type === "Literal" &&
-        typeof first.value === "string"
-      ) {
-        onImport({ node: first, specifier: first.value, typeOnly: false });
+      const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
+      if ((isImport || isRequire) && first !== undefined && ts.isStringLiteralLike(first)) {
+        imports.push({ node: first, specifier: first.text, typeOnly: false });
       }
-    },
+    }
+    ts.forEachChild(node, visit);
   };
+  visit(file);
+  return imports;
 }

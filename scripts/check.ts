@@ -1,16 +1,15 @@
-// The single repo-wide check: type check, lint (including the architecture lints), structural tests, then the
+// The single repo-wide check: type check, lint (Biome), the architecture rules, structural tests, then the
 // test suite. CI, branch protection (through CI) and the Claude Code Stop hook all run exactly this.
 //
 //   pnpm check                     check the whole repo
-//   pnpm check --fixture <dir>     run the lint and structural steps on a fixture exchange app (used by the harness tests)
+//   pnpm check --fixture <dir>     run the architecture and structural steps on a fixture exchange app (used by the harness tests)
 //   pnpm check --report <file>     also write a JSON report (used by the Claude Code Stop hook)
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { ESLint } from "eslint";
-import { architectureConfig } from "../tooling/architecture/config.ts";
+import { checkArchitecture, formatViolations } from "../tooling/architecture/check-architecture.ts";
 import { repoRoot } from "../tooling/architecture/model.ts";
 import { checkStructure } from "../tooling/structure/check-structure.ts";
 
@@ -71,19 +70,15 @@ async function typecheck(): Promise<StepOutcome> {
   };
 }
 
-async function lint(fixture?: string): Promise<StepOutcome> {
-  const eslint =
-    fixture === undefined
-      ? new ESLint({ cwd: repoRoot, errorOnUnmatchedPattern: false })
-      : new ESLint({
-          cwd: repoRoot,
-          overrideConfigFile: true,
-          overrideConfig: architectureConfig(path.join(path.relative(repoRoot, fixture), "src")),
-        });
-  const results = await eslint.lintFiles([fixture === undefined ? "." : path.join(fixture, "src")]);
-  const problems = results.reduce((n, r) => n + r.errorCount + r.warningCount, 0);
-  const formatter = await eslint.loadFormatter("stylish");
-  return { ok: problems === 0, output: problems === 0 ? "" : String(await formatter.format(results)).trim() };
+async function lint(): Promise<StepOutcome> {
+  const biome = path.join(path.dirname(require.resolve("@biomejs/biome/package.json")), "bin/biome");
+  const result = await runNode(biome, ["lint", "--colors=off", "--error-on-warnings", "."]);
+  return { ok: result.ok, output: result.ok ? "" : result.output.trim() };
+}
+
+async function architecture(appRoot: string): Promise<StepOutcome> {
+  const violations = checkArchitecture(path.join(appRoot, "src"));
+  return { ok: violations.length === 0, output: violations.length === 0 ? "" : formatViolations(violations) };
 }
 
 async function structure(appRoot: string): Promise<StepOutcome> {
@@ -101,8 +96,8 @@ const { values } = parseArgs({
 });
 const fixture = values.fixture === undefined ? undefined : path.resolve(values.fixture);
 
-const lintRemediation =
-  "Each lint message above says what to change, and why. Fix the code, not the rule: never add `eslint-disable` comments, and never loosen `eslint.config.ts`, the architecture lints in `tooling/architecture/`, or the domain graph in ARCHITECTURE.md to make a check pass. If a rule is truly wrong, stop and say so in your report instead.";
+const architectureRemediation =
+  "Each message above says what to change, and why. Fix the code, not the rule: never loosen the rules in `tooling/architecture/` or the domain graph in ARCHITECTURE.md to make a check pass. If a rule is truly wrong, stop and say so in your report instead.";
 const steps: Step[] =
   fixture === undefined
     ? [
@@ -112,7 +107,13 @@ const steps: Step[] =
           remediation:
             "Fix each type error above in the named file. Never silence one with `any`, `@ts-ignore`, `@ts-expect-error` or a non-null `!` unless you can say why the value cannot be null.",
         },
-        { name: "lint", run: () => lint(), remediation: lintRemediation },
+        {
+          name: "lint",
+          run: lint,
+          remediation:
+            "Fix each Biome diagnostic above as it suggests (`pnpm exec biome lint --write .` applies the safe fixes). Never add `biome-ignore` comments or turn rules off in `biome.json` to make a check pass.",
+        },
+        { name: "architecture", run: () => architecture(path.join(repoRoot, "apps/exchange")), remediation: architectureRemediation },
         {
           name: "structure",
           run: () => structure(path.join(repoRoot, "apps/exchange")),
@@ -126,7 +127,7 @@ const steps: Step[] =
         },
       ]
     : [
-        { name: "lint", run: () => lint(fixture), remediation: lintRemediation },
+        { name: "architecture", run: () => architecture(fixture), remediation: architectureRemediation },
         { name: "structure", run: () => structure(fixture), remediation: "See the structural problems above." },
       ];
 

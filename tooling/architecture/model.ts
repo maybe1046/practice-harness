@@ -1,5 +1,5 @@
-// The architecture model the lints and structural tests enforce: domains, layers and the domain graph.
-// The graph itself is read from ARCHITECTURE.md, its single home, so the doc and the lints cannot drift.
+// The architecture model the architecture check and structural tests enforce: domains, layers and the domain graph.
+// The graph itself is read from ARCHITECTURE.md, its single home, so the doc and the check cannot drift.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,7 +31,7 @@ export function parseDomainGraph(markdown: string): DomainGraph {
   const end = markdown.indexOf(endMarker);
   if (start === -1 || end === -1 || end < start) {
     throw new Error(
-      `ARCHITECTURE.md must contain the domain graph between \`${startMarker}\` and \`${endMarker}\`. Restore that block; the lints read the graph from it.`,
+      `ARCHITECTURE.md must contain the domain graph between \`${startMarker}\` and \`${endMarker}\`. Restore that block; the architecture check reads the graph from it.`,
     );
   }
   const allowed = new Map<string, string[]>();

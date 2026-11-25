@@ -13,7 +13,7 @@ A paper-money perpetual-futures exchange modelled on the reference exchange (Hyp
 | `apps/exchange/` | The exchange app: engine, domains, API, Oracle feed, Bots |
 | `apps/web/` | The trading UI (React + Vite) |
 | `packages/protocol/` | API request and response shapes as Zod schemas, shared by server and UI |
-| `tooling/` | The harness's own code: architecture lints, structural tests, their fixtures and tests |
+| `tooling/` | The harness's own code: the architecture check, structural tests, their fixtures and tests |
 | `scripts/` | `check.ts` (the single check), git and Claude Code hook scripts |
 | `docs/` | Design docs, ADRs, domain explainers, ExecPlans, references |
 
@@ -30,10 +30,10 @@ A paper-money perpetual-futures exchange modelled on the reference exchange (Hyp
 
 ```sh
 pnpm install   # once per clone. It also switches on the git hooks in .githooks/
-pnpm check     # type check, lint (with architecture lints), structural tests, tests
+pnpm check     # type check, Biome lint, architecture check, structural tests, tests
 ```
 
-`pnpm check` is the only gate for correctness. CI runs it on every PR, branch protection on `main` requires it, and a Claude Code Stop hook runs it when you finish a turn. A failure is fed back to you once. **It must pass before you hand work back.** Each failure message says how to fix it. Fix the code, never the rule. Don't add `eslint-disable`, `@ts-ignore` or `any`, and don't loosen a lint or the domain graph to get green. If a rule seems wrong, stop and say why.
+`pnpm check` is the only gate for correctness. CI runs it on every PR, branch protection on `main` requires it, and a Claude Code Stop hook runs it when you finish a turn. A failure is fed back to you once. **It must pass before you hand work back.** Each failure message says how to fix it. Fix the code, never the rule. Don't add `biome-ignore`, `@ts-ignore` or `any`, and don't loosen a rule or the domain graph to get green. If a rule seems wrong, stop and say why.
 
 Node 24+ runs the `.ts` scripts directly. pnpm comes from the `packageManager` field (run `corepack enable` once). Behind a proxy, set `NODE_USE_ENV_PROXY=1` so Node's own downloads honour `HTTPS_PROXY`.
 

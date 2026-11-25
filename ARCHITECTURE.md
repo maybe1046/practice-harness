@@ -1,6 +1,6 @@
 # Architecture
 
-The map of the code: packages, domains, layers, and the rules between them. This file is the single home of those rules. `pnpm check` enforces them, and its lint messages link back to the sections here. The reasons and rejected options are in [`docs/design-docs/exchange-design.md`](docs/design-docs/exchange-design.md), and the hard-to-reverse decisions are in [`docs/adr/`](docs/adr/). Vocabulary follows [`GLOSSARY.md`](GLOSSARY.md).
+The map of the code: packages, domains, layers, and the rules between them. This file is the single home of those rules. `pnpm check` enforces them, and its messages link back to the sections here. The reasons and rejected options are in [`docs/design-docs/exchange-design.md`](docs/design-docs/exchange-design.md), and the hard-to-reverse decisions are in [`docs/adr/`](docs/adr/). Vocabulary follows [`GLOSSARY.md`](GLOSSARY.md).
 
 ## Packages
 
@@ -83,15 +83,15 @@ A domain's Types layer contains no JavaScript `number`, whatever a field is call
 
 ## How the rules are enforced
 
-`pnpm check` runs the type check, lint, the structural tests and the test suite. It is the only gate, and CI, branch protection and the Claude Code Stop hook all run it.
+`pnpm check` runs the type check, Biome lint, the architecture check, the structural tests and the test suite. It is the only gate, and CI, branch protection and the Claude Code Stop hook all run it.
 
 | Rule | Enforced by |
 |---|---|
-| Layers | lint `architecture/layer-direction` |
-| Domain graph, public entry files, Engine, Bots | lint `architecture/domain-graph` |
-| Providers | lint `architecture/providers-only` |
-| Determinism | lint `architecture/determinism` |
-| Integer money | lint `architecture/integer-money` |
+| Layers | architecture check, `architecture/layer-direction` |
+| Domain graph, public entry files, Engine, Bots | architecture check, `architecture/domain-graph` |
+| Providers | architecture check, `architecture/providers-only` |
+| Determinism | architecture check, `architecture/determinism` |
+| Integer money | architecture check, `architecture/integer-money` |
 | Domain folder shape, known domains, an acyclic graph | structural test (`tooling/structure/`) |
 
-The lints live in `tooling/architecture/`. Each rule has a fixture in `tooling/fixtures/` that breaks it, and one clean fixture follows them all. `tooling/architecture.test.ts` proves, through `pnpm check --fixture <dir>`, that each rule fires with its remediation message and stays quiet on clean code. A new rule needs a breaking fixture and a test in the same PR.
+The architecture check lives in `tooling/architecture/check-architecture.ts`. It runs over a TypeScript program of the exchange app, so it resolves names and types instead of matching text. A local that shadows `Date` is not the clock, and a type that resolves to `number` through an alias still fails Integer money. It has no suppression comments. Each rule has a fixture in `tooling/fixtures/` that breaks it, and one clean fixture follows them all. `tooling/architecture.test.ts` proves, through `pnpm check --fixture <dir>`, that each rule fires with its remediation message and stays quiet on clean code. A new rule needs a breaking fixture and a test in the same PR.
