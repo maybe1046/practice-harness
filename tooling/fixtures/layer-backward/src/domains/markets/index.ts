@@ -1,1 +1,1 @@
-export type { Symbol } from "./types/market.ts";
+export type { Asset } from "./types/market.ts";

@@ -1,3 +1,3 @@
 import { normalise } from "../service/normalise.ts";
 
-export type Symbol = ReturnType<typeof normalise>;
+export type Asset = ReturnType<typeof normalise>;

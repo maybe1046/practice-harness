@@ -77,7 +77,7 @@ export const layerDirection = createRule<[RuleOptions], "backward" | "ownEntry">
 
 export const domainGraph = createRule<
   [RuleOptions],
-  "notAllowed" | "pastEntry" | "importsEngine" | "botsImportDomain"
+  "notAllowed" | "pastEntry" | "importsEngine" | "botsImportDomain" | "outsideDomains" | "providersImport"
 >({
   meta: {
     type: "problem",
@@ -96,18 +96,26 @@ export const domainGraph = createRule<
         "`), so their orders enter the event log as ordinary events and their randomness and timers never reach the engine. Use the API request and response shapes from `" +
         protocolPackage +
         "`. See ARCHITECTURE.md, Bots.",
+      outsideDomains:
+        "Domain code may import only its own files, the domains the graph allows (through their `index.ts`), Providers, and packages. `{{path}}` is none of these, and importing it would let code reach around the domain graph. Move the shared code into a domain both sides may import, or have the engine pass it in. See ARCHITECTURE.md, Domain graph.",
+      providersImport:
+        "Providers may not import exchange code (`{{path}}`). Domains, Bots and the engine all import Providers, so exchange code reached from here would get around the domain graph. Keep Providers to wrapping the real clock, randomness, logging and network APIs. See ARCHITECTURE.md, Providers.",
     },
   },
   defaultOptions,
   create(context, [{ srcRoot }]) {
     const self = here(context, srcRoot);
-    if (self.kind === "outside" || self.kind === "providers") return {};
+    if (self.kind === "outside") return {};
     const file = context.physicalFilename;
     return importVisitors(({ node, specifier }) => {
       const target = resolveImport(srcRoot, file, specifier);
       if (target.kind !== "local") return;
       const to = target.location;
       const targetPath = rel(srcRoot, path.resolve(path.dirname(file), specifier));
+      if (self.kind === "providers") {
+        if (to.kind !== "providers") context.report({ node, messageId: "providersImport", data: { path: targetPath } });
+        return;
+      }
       if (self.kind === "domain" && graph.apiClients.has(self.domain)) {
         const ownCode = to.kind === "domain" && to.domain === self.domain;
         if (!ownCode && to.kind !== "providers") {
@@ -115,8 +123,12 @@ export const domainGraph = createRule<
         }
         return;
       }
-      if (to.kind === "engine" && self.kind === "domain") {
+      if (self.kind === "domain" && to.kind === "engine") {
         context.report({ node, messageId: "importsEngine" });
+        return;
+      }
+      if (self.kind === "domain" && (to.kind === "app" || to.kind === "outside")) {
+        context.report({ node, messageId: "outsideDomains", data: { path: targetPath } });
         return;
       }
       if (to.kind !== "domain") return;
@@ -146,6 +158,17 @@ const providerFor: Record<Exclude<Effect, "environment" | "file I/O">, string> =
   logging: "the logger Provider",
 };
 
+const concernName: Record<Exclude<Effect, "environment" | "file I/O">, string> = {
+  clock: "the clock",
+  timer: "the clock's timers",
+  randomness: "randomness",
+  network: "the network",
+  logging: "logging",
+};
+
+/** Modules that serve connections. App-level code may use them to serve the API. */
+const serverModules = new Set(["http", "https", "http2", "net", "tls", "ws"]);
+
 export const providersOnly = createRule<[RuleOptions], "bypass">({
   meta: {
     type: "problem",
@@ -153,18 +176,20 @@ export const providersOnly = createRule<[RuleOptions], "bypass">({
     schema: optionsSchema,
     messages: {
       bypass:
-        "`{{what}}` reaches {{effect}} directly. Cross-cutting concerns (logging, the clock, randomness, the reference-exchange connection) are reachable only through Providers (`src/providers/`), so there is one way in for each and tests and replay can substitute them. Take {{provider}} as a parameter from the Providers interface instead. See ARCHITECTURE.md, Providers.",
+        "`{{what}}` reaches {{concern}} directly. Cross-cutting concerns (logging, the clock, randomness, the reference-exchange connection) are reachable only through Providers (`src/providers/`), so there is one way in for each and tests and replay can substitute them. Take {{provider}} as a parameter from the Providers interface instead. See ARCHITECTURE.md, Providers.",
     },
   },
   defaultOptions,
   create(context, [{ srcRoot }]) {
     const self = here(context, srcRoot);
     // Service-layer files get the stricter determinism rule instead; Providers themselves wrap the real APIs.
-    const applies = (self.kind === "domain" && self.part !== "service") || self.kind === "engine";
-    if (!applies) return {};
+    if (self.kind === "outside" || self.kind === "providers") return {};
+    if (self.kind === "domain" && self.part === "service") return {};
     const report = (node: TSESTree.Node, effect: Effect, what: string) => {
       if (effect === "environment" || effect === "file I/O") return;
-      context.report({ node, messageId: "bypass", data: { what, effect, provider: providerFor[effect] } });
+      // App-level code (such as the API) may serve HTTP; only the reference-exchange connection is a Provider.
+      if (self.kind === "app" && effect === "network" && serverModules.has(what.replace(/^node:/, ""))) return;
+      context.report({ node, messageId: "bypass", data: { what, concern: concernName[effect], provider: providerFor[effect] } });
     };
     return {
       ...importVisitors(({ node, specifier, typeOnly }) => {
@@ -249,7 +274,12 @@ export const integerMoney = createRule<[RuleOptions], "number">({
         if (node.typeName.type === "Identifier" && node.typeName.name === "Number") report(node, "Number");
       },
       Literal(node) {
-        if (typeof node.value === "number") report(node, `${node.raw} (a number literal)`);
+        // `Tuple[0]` names an element's type; the index is not a value of the domain.
+        const isTupleIndex =
+          node.parent.type === "TSLiteralType" &&
+          node.parent.parent.type === "TSIndexedAccessType" &&
+          node.parent.parent.indexType === node.parent;
+        if (typeof node.value === "number" && !isTupleIndex) report(node, `${node.raw} (a number literal)`);
       },
       Identifier(node) {
         if (

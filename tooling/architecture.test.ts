@@ -54,6 +54,8 @@ describe.concurrent("the check command enforces the architecture", () => {
       expectReported(output, "markets/runtime/poll.ts", what, "only through Providers", "architecture/providers-only");
     }
     expectReported(output, "engine/engine.ts", "`fetch`", "the reference-exchange Provider");
+    // App-level code such as the API is covered too, not only domains and the engine.
+    expectReported(output, "api/server.ts", "`console.log`", "`Date.now()`");
   });
 
   it("rejects Service code that reads the clock, makes randomness, uses a timer, does I/O or imports a Provider", async () => {
@@ -64,6 +66,13 @@ describe.concurrent("the check command enforces the architecture", () => {
     expectReported(output, "service/timer.ts", "`setTimeout()`", "Timers belong in the Runtime layer");
     expectReported(output, "service/io.ts", "`node:fs`", "belongs in the Repo layer");
     expectReported(output, "service/provider.ts", "imports a Provider value", "`import type` from Providers is fine");
+  });
+
+  it("sees through disguised clock and randomness, and lints every script extension", async () => {
+    const { output } = await checkFixture("service-nondeterminism");
+    // `const D = Date`, `globalThis.Date.now()`, `Math["random"]()` and `import process from "node:process"`.
+    expectReported(output, "service/disguised.ts", "`Date` (clock)", "`Date.now()` (clock)", "`Math.random()`", "`node:process`");
+    expectReported(output, "service/module-file.mts", "`Date.now()` (clock)");
   });
 
   it("rejects `number` in a domain's Types layer, whatever the field is called", async () => {
@@ -92,6 +101,13 @@ describe.concurrent("the check command enforces the architecture", () => {
     expect(exitCode).toBe(1);
     expectReported(output, "pricing/types/mark-price.ts", "Import from `domains/markets/index.ts`");
     expectReported(output, "pricing/runtime/run.ts", "may not import the engine", "composition root");
+  });
+
+  it("rejects code that reaches around the domain graph through a relay file or a Provider", async () => {
+    const { exitCode, output } = await checkFixture("domain-relay");
+    expect(exitCode).toBe(1);
+    expectReported(output, "markets/types/market.ts", "Domain code may import only its own files", "`shared/relay.ts`");
+    expectReported(output, "providers/index.ts", "Providers may not import exchange code");
   });
 
   it("rejects Bots code that imports a domain, pointing at the protocol package's API", async () => {

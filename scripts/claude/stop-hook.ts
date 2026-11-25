@@ -33,6 +33,7 @@ interface Report {
 
 const maxConsecutiveBlocks = 3;
 const maxReasonLength = 12_000;
+// Computed here rather than imported from tooling/, so the hook still runs when tooling code is broken.
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function git(args: readonly string[]): string {
@@ -93,10 +94,15 @@ try {
 }
 const continuing = input.stop_hook_active === true;
 const state = readState();
-const tree = fingerprint();
-if (state.lastPass === tree) process.exit(0);
+const treeFingerprint = fingerprint();
+if (state.lastPass === treeFingerprint) process.exit(0);
+/** The state to keep while the check fails: the last passing fingerprint, so an unchanged tree still skips. */
+const keptPass: State = state.lastPass === undefined ? {} : { lastPass: state.lastPass };
 
 if (!existsSync(path.join(repoRoot, "node_modules"))) {
+  if (continuing) {
+    respond({ systemMessage: "`pnpm check` cannot run: dependencies are not installed and the agent could not install them. Run `pnpm install`." });
+  }
   respond({
     decision: "block",
     reason: "`pnpm check` cannot run: dependencies are not installed. Run `pnpm install`, then finish the turn again.",
@@ -105,7 +111,7 @@ if (!existsSync(path.join(repoRoot, "node_modules"))) {
 
 const dir = mkdtempSync(path.join(tmpdir(), "practice-harness-check-"));
 const reportPath = path.join(dir, "report.json");
-const run = spawnSync(process.execPath, [path.join(repoRoot, "scripts/check.ts"), "--report", reportPath], {
+const checkRun = spawnSync(process.execPath, [path.join(repoRoot, "scripts/check.ts"), "--report", reportPath], {
   cwd: repoRoot,
   encoding: "utf8",
   maxBuffer: 64 * 1024 * 1024,
@@ -114,13 +120,13 @@ let report: Report;
 try {
   report = JSON.parse(readFileSync(reportPath, "utf8")) as Report;
 } catch {
-  report = { ok: false, steps: [{ name: "check", ok: false, output: `${run.stdout}\n${run.stderr}` }] };
+  report = { ok: false, steps: [{ name: "check", ok: false, output: `${checkRun.stdout}\n${checkRun.stderr}` }] };
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
 
 if (report.ok) {
-  writeState({ lastPass: tree });
+  writeState({ lastPass: treeFingerprint });
   process.exit(0);
 }
 
@@ -129,7 +135,7 @@ const failingSteps = report.steps.filter((s) => !s.ok).map((s) => s.name).join("
 const blocks = continuing ? (state.blocks ?? 0) : 0;
 if (continuing && (state.lastFailure === failure || blocks >= maxConsecutiveBlocks)) {
   // Clear the failure so the next turn gets the feedback once again, rather than silently ending.
-  writeState({ ...(state.lastPass === undefined ? {} : { lastPass: state.lastPass }) });
+  writeState(keptPass);
   respond({
     systemMessage:
       state.lastFailure === failure
@@ -138,8 +144,8 @@ if (continuing && (state.lastFailure === failure || blocks >= maxConsecutiveBloc
   });
 }
 
-writeState({ ...(state.lastPass === undefined ? {} : { lastPass: state.lastPass }), lastFailure: failure, blocks: blocks + 1 });
-let reason = `\`pnpm check\` failed (${failingSteps}). Fix it before finishing; if you cannot, say why in your reply.\n\n${run.stdout.trim()}`;
+writeState({ ...keptPass, lastFailure: failure, blocks: blocks + 1 });
+let reason = `\`pnpm check\` failed (${failingSteps}). Fix it before finishing; if you cannot, say why in your reply.\n\n${checkRun.stdout.trim()}`;
 if (reason.length > maxReasonLength) {
   reason = `${reason.slice(0, maxReasonLength)}\n\n[output truncated: run \`pnpm check\` to see all of it]`;
 }

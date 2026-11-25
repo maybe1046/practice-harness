@@ -14,7 +14,7 @@ export function architectureConfig(srcDir: string): Linter.Config[] {
   return [
     {
       name: "architecture",
-      files: [`${srcDir.split(path.sep).join("/")}/**/*.{ts,tsx}`],
+      files: [`${srcDir.split(path.sep).join("/")}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`],
       languageOptions: { parser: tseslint.parser as Linter.Parser, sourceType: "module" },
       plugins: { architecture: architecturePlugin as never },
       rules: Object.fromEntries(Object.keys(rules).map((name) => [`architecture/${name}`, ["error", ...options]])),

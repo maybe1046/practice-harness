@@ -44,7 +44,7 @@ A file inside a domain imports its own layers directly, never its own `index.ts`
 
 ## Domain graph
 
-A domain may import another domain only through that domain's `index.ts`, and only along this graph. The graph is acyclic, so cycles between domains cannot happen. The lints and structural tests read the block below, so edit it here and nowhere else. An edge is a design decision: never add one just to make a check pass.
+A domain may import another domain only through that domain's `index.ts`, and only along this graph. Apart from that, domain code imports only its own files, Providers and packages. It never imports other code in `src/`, which could relay a domain around the graph. The graph is acyclic, so cycles between domains cannot happen. The lints and structural tests read the block below, so edit it here and nowhere else. An edge is a design decision: never add one just to make a check pass.
 
 <!-- domain-graph:start -->
 ```text
@@ -71,7 +71,7 @@ Bots are API clients, exactly like the trading UI. Bots code imports only the pr
 
 ## Providers
 
-Cross-cutting concerns (logging, the clock and its timers, randomness, and the connection to the reference exchange) are reachable only through the Providers interface in `src/providers/`. Domain and engine code takes a Provider as a parameter. It never calls `console`, `Date.now()`, `new Date()`, `Math.random()`, `crypto`, `setTimeout`, `fetch` or a logging or HTTP library directly. Only `src/providers/` wraps the real APIs. This gives one way in for each concern, which tests and replay can substitute.
+Cross-cutting concerns (logging, the clock and its timers, randomness, and the connection to the reference exchange) are reachable only through the Providers interface in `src/providers/`. Domain and engine code takes a Provider as a parameter. It never calls `console`, `Date.now()`, `new Date()`, `Math.random()`, `crypto`, `setTimeout`, `fetch` or a logging or HTTP library directly. Only `src/providers/` wraps the real APIs, and it imports no exchange code. This gives one way in for each concern, which tests and replay can substitute. The rule covers all of `src/`. App-level code such as the API may still use `node:http` to serve requests, because only the reference-exchange connection is a Provider.
 
 ## Determinism
 

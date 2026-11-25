@@ -16,6 +16,7 @@ const moduleEffects: ReadonlyMap<string, Effect> = new Map<string, Effect>([
   ...["crypto", "uuid", "nanoid"].map((m) => [m, "randomness"] as const),
   ...["timers", "timers/promises"].map((m) => [m, "timer"] as const),
   ...["perf_hooks"].map((m) => [m, "clock"] as const),
+  ...["process"].map((m) => [m, "environment"] as const),
   ...["undici", "axios", "node-fetch", "got", "ky", "ws", "http", "https", "http2", "net", "tls", "dgram", "dns"].map(
     (m) => [m, "network"] as const,
   ),
@@ -30,31 +31,47 @@ export function moduleEffect(specifier: string): Effect | undefined {
   return moduleEffects.get(name) ?? moduleEffects.get(name.split("/")[0] ?? name);
 }
 
+/** The property read from `node`, as in `node.name` or `node["name"]`. */
 function memberName(node: TSESTree.Node): string | undefined {
   const parent = node.parent;
-  if (parent?.type === "MemberExpression" && parent.object === node && parent.property.type === "Identifier") {
-    return parent.property.name;
-  }
+  if (parent?.type !== "MemberExpression" || parent.object !== node) return undefined;
+  if (!parent.computed && parent.property.type === "Identifier") return parent.property.name;
+  if (parent.property.type === "Literal" && typeof parent.property.value === "string") return parent.property.value;
   return undefined;
 }
 
+const globalObjects = new Set(["globalThis", "window", "self", "global"]);
+
+/** `globalThis.Date` is `Date`: returns the node standing for the global and the global's name. */
+function unwrapGlobalObject(identifier: TSESTree.Identifier): { node: TSESTree.Node; name: string } {
+  if (globalObjects.has(identifier.name)) {
+    const name = memberName(identifier);
+    if (name !== undefined && identifier.parent !== undefined) return { node: identifier.parent, name };
+  }
+  return { node: identifier, name: identifier.name };
+}
+
 function classify(identifier: TSESTree.Identifier): Found | undefined {
-  const name = identifier.name;
-  const member = memberName(identifier);
-  const parent = identifier.parent;
+  const { node, name } = unwrapGlobalObject(identifier);
+  const member = memberName(node);
+  const parent = node.parent;
   switch (name) {
     case "Date": {
       if (member === "now") return { node: identifier, effect: "clock", what: "Date.now()" };
-      if (parent?.type === "NewExpression" && parent.callee === identifier && parent.arguments.length === 0) {
-        return { node: identifier, effect: "clock", what: "new Date()" };
+      if (parent?.type === "NewExpression" && parent.callee === node) {
+        return parent.arguments.length === 0 ? { node: identifier, effect: "clock", what: "new Date()" } : undefined;
       }
-      if (parent?.type === "CallExpression" && parent.callee === identifier) {
+      if (parent?.type === "CallExpression" && parent.callee === node) {
         return { node: identifier, effect: "clock", what: "Date()" };
       }
-      return undefined;
+      // `Date.UTC(...)` and `Date.parse(...)` are pure; any other use (such as `const D = Date`) can reach the clock.
+      if (member === "UTC" || member === "parse") return undefined;
+      return { node: identifier, effect: "clock", what: member === undefined ? "Date" : `Date.${member}` };
     }
     case "Math":
-      return member === "random" ? { node: identifier, effect: "randomness", what: "Math.random()" } : undefined;
+      if (member === "random") return { node: identifier, effect: "randomness", what: "Math.random()" };
+      // A bare `Math` (such as `const M = Math`) can reach `Math.random()` under another name.
+      return member === undefined ? { node: identifier, effect: "randomness", what: "Math" } : undefined;
     case "performance":
       return { node: identifier, effect: "clock", what: "performance" };
     case "crypto":

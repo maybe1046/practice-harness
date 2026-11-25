@@ -1,3 +1,3 @@
 export interface Market {
-  readonly symbol: string;
+  readonly asset: string;
 }

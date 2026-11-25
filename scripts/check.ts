@@ -14,15 +14,18 @@ import { architectureConfig } from "../tooling/architecture/config.ts";
 import { repoRoot } from "../tooling/architecture/model.ts";
 import { checkStructure } from "../tooling/structure/check-structure.ts";
 
-interface StepResult {
-  readonly name: string;
+interface StepOutcome {
   readonly ok: boolean;
   readonly output: string;
 }
 
+interface StepResult extends StepOutcome {
+  readonly name: string;
+}
+
 interface Step {
   readonly name: string;
-  readonly run: () => Promise<{ ok: boolean; output: string }>;
+  readonly run: () => Promise<StepOutcome>;
   /** Printed when the step fails: what to do about it. */
   readonly remediation: string;
 }
@@ -30,7 +33,7 @@ interface Step {
 const require = createRequire(import.meta.url);
 process.chdir(repoRoot);
 
-function runNode(script: string, args: readonly string[]): Promise<{ ok: boolean; output: string }> {
+function runNode(script: string, args: readonly string[]): Promise<StepOutcome> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [script, ...args], {
       cwd: repoRoot,
@@ -54,7 +57,7 @@ function tsconfigProjects(): string[] {
   return projects;
 }
 
-async function typecheck(): Promise<{ ok: boolean; output: string }> {
+async function typecheck(): Promise<StepOutcome> {
   const tsc = require.resolve("typescript/bin/tsc");
   const results = await Promise.all(
     tsconfigProjects().map(async (project) => ({ project, ...(await runNode(tsc, ["--noEmit", "--pretty", "false", "-p", project])) })),
@@ -68,7 +71,7 @@ async function typecheck(): Promise<{ ok: boolean; output: string }> {
   };
 }
 
-async function lint(fixture?: string): Promise<{ ok: boolean; output: string }> {
+async function lint(fixture?: string): Promise<StepOutcome> {
   const eslint =
     fixture === undefined
       ? new ESLint({ cwd: repoRoot, errorOnUnmatchedPattern: false })
@@ -83,12 +86,12 @@ async function lint(fixture?: string): Promise<{ ok: boolean; output: string }> 
   return { ok: problems === 0, output: problems === 0 ? "" : String(await formatter.format(results)).trim() };
 }
 
-async function structure(appRoot: string): Promise<{ ok: boolean; output: string }> {
+async function structure(appRoot: string): Promise<StepOutcome> {
   const problems = checkStructure(appRoot);
   return { ok: problems.length === 0, output: problems.map((p) => `${p.path}\n  ${p.message}`).join("\n\n") };
 }
 
-async function test(): Promise<{ ok: boolean; output: string }> {
+async function test(): Promise<StepOutcome> {
   const vitest = path.join(path.dirname(require.resolve("vitest/package.json")), "vitest.mjs");
   return runNode(vitest, ["run"]);
 }

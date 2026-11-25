@@ -1,3 +1,3 @@
-export function normalise(symbol: string): string {
-  return symbol.toUpperCase();
+export function normalise(asset: string): string {
+  return asset.toUpperCase();
 }
