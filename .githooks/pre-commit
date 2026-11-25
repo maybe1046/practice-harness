@@ -1,0 +1,24 @@
+#!/usr/bin/env node
+// Blocks direct commits to `main`: every change reaches `main` through a pull request with a passing check.
+// Switched on for every clone by the `prepare` script (`git config core.hooksPath .githooks`).
+import { execFileSync } from "node:child_process";
+
+// `symbolic-ref` names the branch even before its first commit; it fails only on a detached HEAD.
+let branch = "";
+try {
+  branch = execFileSync("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], { encoding: "utf8" }).trim();
+} catch {
+  // Detached HEAD (e.g. mid-rebase): not a commit to `main`.
+}
+if (branch === "main") {
+  console.error(
+    [
+      "pre-commit: direct commits to `main` are blocked. Every change reaches `main` through a pull request with a passing check.",
+      "Move your work to a branch and commit there:",
+      "  git switch -c <branch-name>",
+      "  git commit",
+      "Then push the branch and open a pull request (gh pr create).",
+    ].join("\n"),
+  );
+  process.exit(1);
+}
