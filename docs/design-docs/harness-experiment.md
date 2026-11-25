@@ -41,11 +41,11 @@ When the human has to step in:
 3. The agent resumes the original task.
 4. The fix comes later as a separate PR that references the gap issue.
 
-Issue #1 writes this routine into `AGENTS.md`.
+`AGENTS.md` carries this routine, so every session knows it.
 
 ## How work flows
 
-- **Issues and ExecPlans.** A GitHub issue says *what* and *why*, with acceptance criteria. An ExecPlan says *how*, and is used only for work spanning several PRs. Issue #1 defines the ExecPlan format in `docs/PLANS.md`, adopted from OpenAI's ExecPlan guide. ExecPlans live in `docs/exec-plans/active/` and move to `completed/` when their issue closes.
+- **Issues and ExecPlans.** A GitHub issue says *what* and *why*, with acceptance criteria. An ExecPlan says *how*, and is used only for work spanning several PRs. The ExecPlan format is defined in [`docs/PLANS.md`](../PLANS.md), adopted from OpenAI's ExecPlan guide. ExecPlans live in `docs/exec-plans/active/` and move to `completed/` when their issue closes.
 - **Roadmap.** [Issue #3](https://github.com/maybe1046/practice-harness/issues/3) is the roadmap, labelled `wayfinder:map`. Its sub-issues are the tickets (`wayfinder:task`), and GitHub "blocked by" links set the order. **Next ticket** = the first open, unassigned sub-issue of #3 with no open blockers. Week 3–4 tickets are created at the end of week 2.
 - **Ticket lifecycle.** Only issue #1 has a full spec so far. Every other ticket needs `/to-spec` first, which publishes a spec and labels it `ready-for-agent`. Then `/implement #N` builds it. Specs name test seams; the default is the highest single seam available.
 - **Every change goes through a PR.** Issue #1 adds a pre-commit hook kept in the repo (`.githooks/`, switched on by a pnpm `prepare` script) that blocks direct commits to `main`, and branch protection on GitHub. A change reaches `main` only through a PR with a passing check.

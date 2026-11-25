@@ -16,7 +16,7 @@ The real output is the harness: what the agent needs to work reliably on its own
 
 ## Status
 
-No code yet. Work follows the [roadmap issue (#3)](https://github.com/maybe1046/practice-harness/issues/3): each ticket is one of its sub-issues, and "blocked by" links set the order.
+The harness core is in place: a pnpm workspace (exchange app, web app, protocol package) with no product code yet, and one check command, `pnpm check`. Work follows the [roadmap issue (#3)](https://github.com/maybe1046/practice-harness/issues/3): each ticket is one of its sub-issues, and "blocked by" links set the order.
 
 ## Where to read
 
@@ -28,4 +28,5 @@ No code yet. Work follows the [roadmap issue (#3)](https://github.com/maybe1046/
 | [`docs/design-docs/harness-experiment.md`](docs/design-docs/harness-experiment.md) | The experiment's rules, measures, gap routine and how work flows |
 | [`docs/design-docs/exchange-design.md`](docs/design-docs/exchange-design.md) | Product and architecture decisions, with reasons and rejected options |
 | [`docs/references/harness-engineering-article.md`](docs/references/harness-engineering-article.md) | Summary of the OpenAI article the project is based on |
-| [`AGENTS.md`](AGENTS.md) | Instructions for the agent: issue tracker, triage labels, domain docs |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Packages, domains, layers and the rules between them, as `pnpm check` enforces them |
+| [`AGENTS.md`](AGENTS.md) | The agent's map: where things are, the check, how work flows, the gap routine |

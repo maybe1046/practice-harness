@@ -21,6 +21,8 @@ The product and architecture decisions for the paper-money perpetual-futures exc
 
 ## Architecture
 
+The rules themselves (layers, the domain graph, Providers, Determinism, Integer money) live in [`ARCHITECTURE.md`](../../ARCHITECTURE.md), which `pnpm check` enforces. This section keeps the reasons and the rejected options.
+
 - **Prices and sizes:** whole numbers of ticks and lots as `bigint`, never floating point. See [ADR-0002](../adr/0002-integer-ticks-and-lots.md).
 - **Money:** every amount of money is a whole number of micro-USDC as `bigint`, each market's tick × lot is a whole number of micro-USDC, and rates and ratios are fixed-point `bigint`. See [ADR-0004](../adr/0004-money-in-micro-usdc-rounded-toward-the-exchange.md).
 - **State:** a deterministic in-memory engine fed by an append-only event log, with read models projected into SQLite. See [ADR-0003](../adr/0003-deterministic-engine-with-event-log.md).
