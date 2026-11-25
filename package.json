@@ -6,6 +6,9 @@
   "engines": {
     "node": ">=24"
   },
+  "scripts": {
+    "check": "node scripts/check.ts"
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
