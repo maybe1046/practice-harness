@@ -25,7 +25,7 @@ apps/exchange/src/
   engine/               the engine loop: the composition root (see Engine)
 ```
 
-No product domain exists yet. Each domain's folder arrives with its roadmap ticket.
+Each domain's folder arrives with its roadmap ticket.
 
 ## Layers
 

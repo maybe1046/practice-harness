@@ -16,7 +16,7 @@ The real output is the harness: what the agent needs to work reliably on its own
 
 ## Status
 
-The harness core is in place: a pnpm workspace (exchange app, web app, protocol package) with no product code yet, and one check command, `pnpm check`. Work follows the [roadmap issue (#3)](https://github.com/maybe1046/practice-harness/issues/3): each ticket is one of its sub-issues, and "blocked by" links set the order.
+The harness core is in place: a pnpm workspace (exchange app, web app, protocol package) and one check command, `pnpm check`. The Markets domain is the only product code so far. Work follows the [roadmap issue (#3)](https://github.com/maybe1046/practice-harness/issues/3): each ticket is one of its sub-issues, and "blocked by" links set the order.
 
 ## Where to read
 
