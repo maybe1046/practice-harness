@@ -1,0 +1,11 @@
+{
+  "name": "@practice-harness/exchange",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@practice-harness/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2"
+  }
+}
