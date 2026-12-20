@@ -44,7 +44,7 @@ A file inside a domain imports its own layers directly, never its own `index.ts`
 
 ## Domain graph
 
-A domain may import another domain only through that domain's `index.ts`, and only along this graph. Apart from that, domain code imports only its own files, Providers and packages. It never imports other code in `src/`, which could relay a domain around the graph. The graph is acyclic, so cycles between domains cannot happen. The lints and structural tests read the block below, so edit it here and nowhere else. An edge is a design decision: never add one just to make a check pass.
+A domain may import another domain only through that domain's `index.ts`, and only along this graph. Apart from that, domain code imports only its own files, Providers and packages. It never imports other code in `src/`, which could relay a domain around the graph. The graph is acyclic, so cycles between domains cannot happen. The architecture check and the structural tests read the block below, so edit it here and nowhere else. An edge is a design decision: never add one just to make a check pass.
 
 <!-- domain-graph:start -->
 ```text

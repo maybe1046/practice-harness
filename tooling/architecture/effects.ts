@@ -12,7 +12,7 @@ export interface Found {
 }
 
 const moduleEffects: ReadonlyMap<string, Effect> = new Map<string, Effect>([
-  ...["pino", "winston", "bunyan", "debug", "loglevel", "consola", "log4js"].map((m) => [m, "logging"] as const),
+  ...["pino", "winston", "bunyan", "debug", "loglevel", "consola", "log4js", "console"].map((m) => [m, "logging"] as const),
   ...["crypto", "uuid", "nanoid"].map((m) => [m, "randomness"] as const),
   ...["timers", "timers/promises"].map((m) => [m, "timer"] as const),
   ...["perf_hooks"].map((m) => [m, "clock"] as const),
@@ -52,6 +52,15 @@ function unwrapGlobalObject(identifier: ts.Identifier): { node: ts.Node; name: s
   return { node: identifier, name: identifier.text };
 }
 
+const processEffects: ReadonlyMap<string, Effect> = new Map<string, Effect>([
+  ["hrtime", "clock"],
+  ["uptime", "clock"],
+  ["nextTick", "timer"],
+  ["stdout", "logging"],
+  ["stderr", "logging"],
+  ["env", "environment"],
+]);
+
 function classify(identifier: ts.Identifier): Found | undefined {
   const { node, name } = unwrapGlobalObject(identifier);
   const member = memberName(node);
@@ -90,9 +99,9 @@ function classify(identifier: ts.Identifier): Found | undefined {
     case "console":
       return { node: identifier, effect: "logging", what: member === undefined ? "console" : `console.${member}` };
     case "process": {
-      if (member === "hrtime") return { node: identifier, effect: "clock", what: "process.hrtime" };
-      if (member === "env") return { node: identifier, effect: "environment", what: "process.env" };
-      return undefined;
+      if (member === undefined) return { node: identifier, effect: "environment", what: "process" };
+      const effect = processEffects.get(member);
+      return effect === undefined ? undefined : { node: identifier, effect, what: `process.${member}` };
     }
     default:
       return undefined;
@@ -113,16 +122,27 @@ function isValueReference(identifier: ts.Identifier): boolean {
     return false;
   }
   for (let node: ts.Node = parent; !ts.isSourceFile(node); node = node.parent) {
-    if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return false;
+    if (ts.isExpressionWithTypeArguments(node)) {
+      // `class A extends Date` uses the value; `interface A extends Date` and `implements Date` use only the type.
+      const clause = node.parent;
+      if (ts.isHeritageClause(clause) && !(ts.isClassLike(clause.parent) && clause.token === ts.SyntaxKind.ExtendsKeyword)) return false;
+    } else if (ts.isTypeNode(node)) return false;
   }
   return true;
 }
 
-/** True when the name resolves to a global (from the standard library or `@types/node`), not to anything this program declares. */
+/**
+ * True when the name resolves to a global (from the standard library or `@types/node`), not to a local. A global that
+ * this program augments with `declare global` is still a global, so one library declaration is enough.
+ */
 function isGlobal(checker: ts.TypeChecker, identifier: ts.Identifier): boolean {
-  const symbol = checker.getSymbolAtLocation(identifier);
+  const { parent } = identifier;
+  // In `{ Date }`, the symbol at the name is the new property; the value it reads is a separate symbol.
+  const symbol = ts.isShorthandPropertyAssignment(parent)
+    ? checker.getShorthandAssignmentValueSymbol(parent)
+    : checker.getSymbolAtLocation(identifier);
   const declarations = symbol?.declarations ?? [];
-  return declarations.every((d) => d.getSourceFile().isDeclarationFile);
+  return declarations.length === 0 || declarations.some((d) => d.getSourceFile().isDeclarationFile);
 }
 
 /** Every use of a global side-effecting API in the file. A local that shadows a global's name is not a global. */
@@ -146,7 +166,7 @@ export interface ImportUse {
   readonly typeOnly: boolean;
 }
 
-/** Every static import, re-export, dynamic `import()` and `require()` with a literal path. */
+/** Every static import, re-export, `import("…")` type, dynamic `import()` and `require()` with a literal path. */
 export function findImports(file: ts.SourceFile): ImportUse[] {
   const imports: ImportUse[] = [];
   const visit = (node: ts.Node): void => {
@@ -164,6 +184,8 @@ export function findImports(file: ts.SourceFile): ImportUse[] {
       imports.push({ node: node.moduleSpecifier, specifier: node.moduleSpecifier.text, typeOnly });
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
       imports.push({ node: node.moduleSpecifier, specifier: node.moduleSpecifier.text, typeOnly: node.isTypeOnly });
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+      imports.push({ node: node.argument.literal, specifier: node.argument.literal.text, typeOnly: true });
     } else if (ts.isCallExpression(node)) {
       const [first] = node.arguments;
       const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
