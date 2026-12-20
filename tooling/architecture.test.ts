@@ -73,6 +73,12 @@ describe.concurrent("the check command enforces the architecture", () => {
     // `const D = Date`, `globalThis.Date.now()`, `Math["random"]()` and `import process from "node:process"`.
     expectReported(output, "service/disguised.ts", "`Date` (clock)", "`Date.now()` (clock)", "`Math.random()`", "`node:process`");
     expectReported(output, "service/module-file.mts", "`Date.now()` (clock)");
+    expectReported(output, "service/shorthand.ts", "`Date` (clock)");
+  });
+
+  it("rejects Service code that logs, reads the environment or reaches the clock through `process`", async () => {
+    const { output } = await checkFixture("service-nondeterminism");
+    expectReported(output, "service/process.ts", "`node:console` (logging)", "`process` (environment)", "`process.stdout` (logging)", "`process.uptime` (clock)", "`process.nextTick` (timer)");
   });
 
   it("rejects `number` in a domain's Types layer, whatever the field is called", async () => {
@@ -83,7 +89,8 @@ describe.concurrent("the check command enforces the architecture", () => {
     expect(output).toMatch(/\b2:\d+\s+error\s+`number` in the Types layer/);
     expect(output).toMatch(/\b3:\d+\s+error\s+`number` in the Types layer/);
     // A type that resolves to `number` without saying so fails too.
-    expectReported(output, "clearinghouse/types/hidden.ts", '`string["length"]`, which resolves to `number`', "`ReturnType<typeof Date.now>`, which resolves to `number`");
+    expectReported(output, "clearinghouse/types/hidden.ts", '`string["length"]`, which resolves to `number`', "`ReturnType<typeof Date.now>`, which resolves to `number`", '`Settings["leverage"]`, which resolves to `number`');
+    expect(output).toMatch(/declared\.d\.ts\n\s+2:\d+\s+error\s+`number` in the Types layer/);
   });
 
   it("rejects a domain importing another domain outside the graph, naming what is allowed", async () => {
@@ -96,6 +103,8 @@ describe.concurrent("the check command enforces the architecture", () => {
       "lets `markets` import no other domain",
       "architecture/domain-graph",
     );
+    // An `import("…")` type crosses the graph just as an import statement does.
+    expect(output).toMatch(/inline\.ts\n\s+1:\d+\s+error\s+Domain `markets` may not import domain `oracle`/);
   });
 
   it("rejects imports past a domain's public entry file, and domain code importing the engine", async () => {

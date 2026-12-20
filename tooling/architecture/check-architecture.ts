@@ -89,6 +89,11 @@ function createProgram(srcRoot: string): ts.Program {
   return ts.createProgram(files, { ...options, allowJs: true, checkJs: false, noEmit: true });
 }
 
+/** True for `number`, a number literal type, and a union that contains one, such as an optional `number` property. */
+function includesNumber(type: ts.Type): boolean {
+  return type.isUnion() ? type.types.some(includesNumber) : (type.flags & ts.TypeFlags.NumberLike) !== 0;
+}
+
 /** Checks every rule over the exchange app `src/` at `srcRoot` (the real app, or a fixture's). */
 export function checkArchitecture(srcRoot: string): Violation[] {
   const root = path.resolve(srcRoot);
@@ -97,12 +102,12 @@ export function checkArchitecture(srcRoot: string): Violation[] {
   const violations: Violation[] = [];
 
   for (const file of program.getSourceFiles()) {
-    if (file.isDeclarationFile || locate(root, file.fileName).kind === "outside") continue;
+    const self = locate(root, file.fileName);
+    if (self.kind === "outside") continue;
     const report = (node: ts.Node, rule: RuleName, message: string) => {
       const { line, character } = file.getLineAndCharacterOfPosition(node.getStart(file));
       violations.push({ file: file.fileName, line: line + 1, column: character + 1, rule, message });
     };
-    const self = locate(root, file.fileName);
     const imports = findImports(file);
     const effects = self.kind === "providers" ? [] : findGlobalEffects(checker, file);
     const inService = self.kind === "domain" && self.part === "service";
@@ -134,7 +139,7 @@ export function checkArchitecture(srcRoot: string): Violation[] {
           report(node, "domain-graph", messages.importsEngine());
         } else if (self.kind === "domain" && (to.kind === "app" || to.kind === "outside")) {
           report(node, "domain-graph", messages.outsideDomains(targetPath));
-        } else if (to.kind === "domain" && self.kind !== "outside" && !(self.kind === "domain" && to.domain === self.domain)) {
+        } else if (to.kind === "domain" && !(self.kind === "domain" && to.domain === self.domain)) {
           if (to.part !== "entry") report(node, "domain-graph", messages.pastEntry(targetPath, to.domain));
           else if (self.kind === "domain") {
             const allowed = graph.allowed.get(self.domain) ?? [];
@@ -151,7 +156,7 @@ export function checkArchitecture(srcRoot: string): Violation[] {
         else if (target.kind === "local" && target.location.kind === "providers") {
           report(node, "determinism", messages.serviceImportsProvider());
         }
-      } else if (self.kind !== "providers" && self.kind !== "outside" && effect !== undefined && effect !== "environment" && effect !== "file I/O") {
+      } else if (self.kind !== "providers" && effect !== undefined && effect !== "environment" && effect !== "file I/O") {
         const servesApi = self.kind === "app" && effect === "network" && serverModules.has(specifier.replace(/^node:/, ""));
         if (!servesApi) report(node, "providers-only", messages.bypass(specifier, effect));
       }
@@ -168,13 +173,14 @@ export function checkArchitecture(srcRoot: string): Violation[] {
       const domain = self.domain;
       const visit = (node: ts.Node): void => {
         if (ts.isTypeNode(node)) {
-          if ((checker.getTypeFromTypeNode(node).flags & ts.TypeFlags.NumberLike) !== 0) {
+          // A written-out union is visited member by member, so the report points at the `number` itself.
+          if (!ts.isUnionTypeNode(node) && includesNumber(checker.getTypeFromTypeNode(node))) {
             const text = node.getText(file);
             report(node, "integer-money", messages.number(text === "number" ? "`number`" : `\`${text}\`, which resolves to \`number\`,`, domain));
             return;
           }
-          // `Tuple[0]` names an element's type; the index is not a value of the domain.
-          if (ts.isIndexedAccessTypeNode(node) && ts.isLiteralTypeNode(node.indexType)) {
+          // `Tuple[0]` and `Tuple[number]` name an element's type; the index is not a value of the domain.
+          if (ts.isIndexedAccessTypeNode(node) && (ts.isLiteralTypeNode(node.indexType) || node.indexType.kind === ts.SyntaxKind.NumberKeyword)) {
             visit(node.objectType);
             return;
           }
